@@ -13,10 +13,14 @@ testable with a silent UI.
 from __future__ import annotations
 
 import sys
+import time
 from typing import Any
 
 from . import __author__, __version__
-from .banner import ASCII, TAGLINE
+from .banner import ASCII, TAGLINE, boot_lines
+
+# A short violet gradient for the banner, one colour per ASCII row.
+GRADIENT = ["#6d28d9", "#7c3aed", "#8b5cf6", "#a855f7", "#c084fc"]
 
 try:  # pragma: no cover - presentation only
     from rich.console import Console
@@ -45,6 +49,7 @@ class BaseUI:
     plain = True
 
     def banner(self) -> None: ...
+    def boot(self) -> None: ...
     def info(self, msg: str) -> None: ...
     def warn(self, msg: str) -> None: ...
     def error(self, msg: str) -> None: ...
@@ -81,6 +86,10 @@ class PlainUI(BaseUI):
         self._w(f"  {TAGLINE}")
         self._w(f"  v{__version__}  ·  created by {__author__}")
         self._w()
+
+    def boot(self) -> None:
+        for line in boot_lines():
+            self._w(f"  [ok] {line}")
 
     def info(self, msg: str) -> None:
         self._w(f"· {msg}")
@@ -148,9 +157,19 @@ class RichUI(BaseUI):  # pragma: no cover - visual
         self._streaming = False
 
     def banner(self) -> None:
-        art = Text(ASCII, style=f"bold {ACCENT}")
+        art = Text()
+        rows = [ln for ln in ASCII.split("\n") if ln.strip()]
+        for i, row in enumerate(rows):
+            art.append(row + "\n", style=f"bold {GRADIENT[i % len(GRADIENT)]}")
         sub = Text(f"\n{TAGLINE}\nv{__version__}  ·  created by {__author__}", style=DIM)
         self.console.print(Panel.fit(Text.assemble(art, sub), border_style=ACCENT, padding=(0, 2)))
+
+    def boot(self) -> None:
+        animate = sys.stdout.isatty()
+        for line in boot_lines():
+            self.console.print(Text.assemble(("  › ", DIM), (f"{line:<20}", "white"), ("✓", OK)))
+            if animate:
+                time.sleep(0.06)
 
     def info(self, msg: str) -> None:
         self.console.print(f"[{DIM}]·[/] {msg}")

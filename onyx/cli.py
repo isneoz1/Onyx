@@ -227,6 +227,7 @@ class App:
     def repl(self) -> int:
         ui = self.ui
         ui.banner()
+        ui.boot()
         ui.info(f"workspace: {self.config.workspace_path()}")
         ui.info(f"provider : {self.config.provider}:{self.config.model}  ·  mode: {self.config.mode}")
         ui.info("type /help for commands, /quit to exit")

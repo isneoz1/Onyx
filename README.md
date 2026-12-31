@@ -1,8 +1,6 @@
 <div align="center">
 
-# ◼ ONYX
-
-**An autonomous coding agent that lives in your terminal.**
+<img src="docs/hero.svg" alt="ONYX — an autonomous coding agent that lives in your terminal" width="820">
 
 Onyx reads your repo, runs commands, writes and edits files, chases down bugs
 and keeps going until the job is done — while you watch it work, with a clean
@@ -16,15 +14,11 @@ transcript, live tool cards and a running cost meter.
 ![platform](https://img.shields.io/badge/platform-win%20%7C%20macos%20%7C%20linux-8b5cf6?style=flat-square&labelColor=0d0d12)
 ![license](https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square&labelColor=0d0d12)
 
-</div>
+<br>
 
-```
-  ___  _   _ __   ____  __
- / _ \| \ | |\ \ / /\ \/ /
-| | | |  \| | \ V /  \  /
-| |_| | |\  |  | |   /  \
- \___/|_| \_|  |_|  /_/\_\
-```
+<img src="docs/terminal.svg" alt="An Onyx terminal session: refactoring an auth module and running tests" width="900">
+
+</div>
 
 ---
 
