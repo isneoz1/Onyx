@@ -1,0 +1,7 @@
+# Onyx runs with zero required third-party packages.
+# `rich` is optional: install it for the polished terminal UI.
+# Without it, Onyx automatically falls back to clean plain-text output.
+rich>=13.0
+
+# For development / running the test suite:
+#   pip install pytest

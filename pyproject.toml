@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "onyx-agent"
+version = "1.0.0"
+description = "Onyx — an autonomous coding agent that lives in your terminal. Created by NeoZ."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "NeoZ" }]
+keywords = [
+    "ai", "agent", "coding-agent", "terminal", "cli", "llm",
+    "developer-tools", "mcp", "ethical-hacking", "security",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development",
+    "Topic :: Utilities",
+]
+dependencies = []
+
+[project.optional-dependencies]
+rich = ["rich>=13.0"]
+dev = ["pytest>=7.0", "rich>=13.0"]
+
+[project.urls]
+Homepage = "https://github.com/isneoz1/Onyx"
+Repository = "https://github.com/isneoz1/Onyx"
+Issues = "https://github.com/isneoz1/Onyx/issues"
+
+[project.scripts]
+onyx = "onyx.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["onyx*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -1,0 +1,78 @@
+# Onyx configuration — copy to `onyx.toml` and edit.
+# Created by NeoZ.
+#
+# Resolution order (later wins): built-in defaults -> this file ->
+# environment variables (API keys only) -> command-line flags.
+#
+# Secrets are NEVER written back to disk by Onyx. Prefer environment variables
+# (ANTHROPIC_API_KEY, OPENAI_API_KEY) over putting keys in this file.
+
+# Which provider/model to use by default.
+provider = "offline"          # anthropic | openai | compat | local | offline
+model = "onyx-offline"
+mode = "ask"                  # readonly | ask | auto
+workspace = "."
+max_iterations = 50
+temperature = 0.0
+max_tokens = 4096
+stream = true
+theme = "onyx"
+
+# ------------------------------------------------------------------
+# Providers
+# ------------------------------------------------------------------
+# Keys are read from the environment via `api_key_env`; you can also set
+# `api_key` directly (discouraged — it ends up on disk).
+
+[providers.anthropic]
+kind = "anthropic"
+base_url = "https://api.anthropic.com"
+api_key_env = "ANTHROPIC_API_KEY"
+# Then: provider = "anthropic", model = "claude-opus-4-8" (or another model).
+
+[providers.openai]
+kind = "openai"
+base_url = "https://api.openai.com/v1"
+api_key_env = "OPENAI_API_KEY"
+# Then: provider = "openai", model = "gpt-4o".
+
+# Any OpenAI-compatible endpoint: OpenRouter, Together, Groq, vLLM, LM Studio…
+[providers.compat]
+kind = "openai-compatible"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "ONYX_API_KEY"
+
+# A local model server (Ollama / LM Studio) — no key needed.
+[providers.local]
+kind = "openai-compatible"
+base_url = "http://localhost:11434/v1"
+api_key = "ollama"
+# Then: provider = "local", model = "llama3.1" (or whatever you pulled).
+
+# ------------------------------------------------------------------
+# Pricing (USD per 1,000,000 tokens) — only used for the cost estimate.
+# ------------------------------------------------------------------
+[pricing]
+"claude-opus-4-8" = [15.0, 75.0]
+"gpt-4o" = [2.5, 10.0]
+"local" = [0.0, 0.0]
+
+# ------------------------------------------------------------------
+# MCP servers (optional) — their tools appear as <server>.<tool>.
+# ------------------------------------------------------------------
+# [mcp_servers.filesystem]
+# command = "npx"
+# args = ["-y", "@modelcontextprotocol/server-filesystem", "."]
+
+# ------------------------------------------------------------------
+# Security toolkit (ethical, authorised, scoped). Off by default.
+# ------------------------------------------------------------------
+# [security]
+# enabled = true
+# scope_file = "scope.txt"           # one authorised target per line
+# in_scope = ["scanme.example.com", "*.lab.internal", "10.0.0.0/24"]
+# out_of_scope = ["prod.example.com"]
+#
+# Network reconnaissance is only ever offered when a non-empty scope exists,
+# and every call re-checks the scope. Only test systems you are AUTHORISED to
+# test. No scope = static code/secret analysis only.

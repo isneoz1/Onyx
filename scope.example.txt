@@ -1,0 +1,21 @@
+# Onyx authorised-scope file — copy to `scope.txt` and edit.
+#
+# One target per line. A line beginning with `!` marks an OUT-OF-SCOPE target
+# (a deny entry always wins). `#` starts a comment.
+#
+# ONLY list systems you have explicit, written permission to test.
+#
+# Accepted forms:
+#   example.com            exact host AND its subdomains
+#   *.example.com          wildcard: the apex and any subdomain
+#   10.0.0.0/24            a CIDR range
+#   192.168.1.50           a single IP
+#   !admin.example.com     explicitly denied, even if a broader rule allows it
+
+# --- examples (safe, intentionally public test targets) ---
+scanme.nmap.org
+
+# --- your authorised engagement scope goes here ---
+# *.your-lab.internal
+# 10.10.0.0/24
+# !prod.your-company.com
