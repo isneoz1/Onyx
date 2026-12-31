@@ -15,7 +15,9 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import effort as _effort
 from . import messages as M
+from .compact import build_summary_prompt, compact
 from .config import Config
 from .providers import (
     ErrorEvent,
@@ -87,6 +89,7 @@ class Agent:
     # -- the loop ----------------------------------------------------------
     def run_turn(self, user_input: str) -> TurnResult:
         self.messages.append(M.user(user_input))
+        self._maybe_compact()
         result = TurnResult()
         tool_schemas = self.tools.schemas()
 
@@ -140,11 +143,22 @@ class Agent:
         started = False
         in_tok = out_tok = 0
 
+        kind = self.config.provider_config().kind
+        level = self.config.effort
+        if kind == "anthropic":
+            extra = _effort.anthropic_params(level)
+        elif kind in ("openai", "openai-compatible"):
+            extra = _effort.openai_params(level, self.config.model)
+        else:
+            extra = {}
+        max_toks = _effort.scaled_max_tokens(level, self.config.max_tokens)
+
         for event in self.provider.stream(
             self.messages,
             tool_schemas,
             temperature=self.config.temperature,
-            max_tokens=self.config.max_tokens,
+            max_tokens=max_toks,
+            extra_params=extra or None,
         ):
             if isinstance(event, TextDelta):
                 if not started:
@@ -188,6 +202,29 @@ class Agent:
             detail = f"unexpected error: {type(exc).__name__}: {exc}"
             self.ui.tool_result(call.name, detail, ok=False)
             return f"Error: {detail}", False
+
+    def _maybe_compact(self) -> None:
+        if not getattr(self.config, "auto_compact", False):
+            return
+        new_messages, did = compact(
+            self.messages, self._summarize, budget=self.config.context_budget
+        )
+        if did:
+            self.messages = new_messages
+            self.ui.info("compacted earlier context to stay within budget")
+
+    def _summarize(self, msgs: list[dict]) -> str:
+        try:
+            parts: list[str] = []
+            for event in self.provider.stream(
+                build_summary_prompt(msgs), None, temperature=0.0, max_tokens=512
+            ):
+                if isinstance(event, TextDelta):
+                    parts.append(event.text)
+            return "".join(parts)
+        except Exception:
+            # Fall back to a trivial, deterministic summary rather than fail.
+            return f"{len(msgs)} earlier messages (summary unavailable)."
 
     def _emit_status(self) -> None:
         self.ui.status({

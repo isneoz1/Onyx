@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .effort import normalise as _normalise_effort
 from .usage import DEFAULT_PRICING
 
 # Approval modes, from most to least restrictive.
@@ -77,6 +78,11 @@ def _default_providers() -> dict[str, ProviderConfig]:
             base_url="https://api.openai.com/v1",
             api_key_env="OPENAI_API_KEY",
         ),
+        "gemini": ProviderConfig(
+            kind="gemini",
+            base_url="https://generativelanguage.googleapis.com/v1beta",
+            api_key_env="GEMINI_API_KEY",
+        ),
         # A generic OpenAI-compatible endpoint: OpenRouter, Together, Groq,
         # vLLM, LM Studio, etc. The user supplies base_url + key.
         "compat": ProviderConfig(
@@ -105,6 +111,9 @@ class Config:
     temperature: float = 0.0
     max_tokens: int = 4096
     stream: bool = True
+    effort: str = "medium"
+    auto_compact: bool = True
+    context_budget: int = 24000
     theme: str = "onyx"
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     command_timeout: int = 120
@@ -112,6 +121,12 @@ class Config:
     pricing: dict[str, tuple[float, float]] = field(default_factory=lambda: dict(DEFAULT_PRICING))
     mcp_servers: dict[str, dict[str, Any]] = field(default_factory=dict)
     config_path: str | None = None
+
+    # Extended tools.
+    web_enabled: bool = True          # web_search / fetch_url / browse
+    web_allow_local: bool = False     # allow fetching localhost/private hosts
+    media_enabled: bool = True        # draw_image / generate_image / speak / video_info
+    discord_client_id: str = ""       # set to enable Discord Rich Presence
 
     # Security toolkit (ethical, authorised, scoped).
     security_enabled: bool = False
@@ -153,17 +168,19 @@ class Config:
 
         for key in (
             "provider", "model", "mode", "workspace", "theme",
-            "system_prompt",
+            "system_prompt", "effort",
         ):
             if key in data and isinstance(data[key], str):
                 setattr(self, key, data[key])
-        for key in ("max_iterations", "max_tokens", "command_timeout"):
+        for key in ("max_iterations", "max_tokens", "command_timeout", "context_budget"):
             if key in data:
                 setattr(self, key, int(data[key]))
         if "temperature" in data:
             self.temperature = float(data["temperature"])
         if "stream" in data:
             self.stream = bool(data["stream"])
+        if "auto_compact" in data:
+            self.auto_compact = bool(data["auto_compact"])
 
         for name, pdata in (data.get("providers") or {}).items():
             if not isinstance(pdata, dict):
@@ -196,6 +213,19 @@ class Config:
             if "out_of_scope" in sec:
                 self.out_of_scope = [str(x) for x in sec.get("out_of_scope", [])]
 
+        web = data.get("web") or {}
+        if isinstance(web, dict):
+            self.web_enabled = bool(web.get("enabled", self.web_enabled))
+            self.web_allow_local = bool(web.get("allow_local", self.web_allow_local))
+
+        media = data.get("media") or {}
+        if isinstance(media, dict):
+            self.media_enabled = bool(media.get("enabled", self.media_enabled))
+
+        discord = data.get("discord") or {}
+        if isinstance(discord, dict):
+            self.discord_client_id = str(discord.get("client_id", self.discord_client_id))
+
     def _apply_overrides(self, overrides: dict[str, Any]) -> None:
         for key, value in overrides.items():
             if value is None:
@@ -214,6 +244,7 @@ class Config:
             self.providers.setdefault(self.provider, ProviderConfig(kind="offline"))
         self.max_iterations = max(1, int(self.max_iterations))
         self.command_timeout = max(1, int(self.command_timeout))
+        self.effort = _normalise_effort(self.effort)
         self.workspace = str(Path(self.workspace).expanduser())
 
     # -- helpers -----------------------------------------------------------

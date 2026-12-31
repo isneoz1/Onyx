@@ -17,11 +17,13 @@ from .agent import Agent
 from .approval import ApprovalPolicy
 from .commands import dispatch
 from .config import Config, MODES
+from .jobs import JobManager
 from .memory import Memory
 from .providers import ProviderError, build_provider
 from .session import Session, SessionStore
 from .security.scope import load_scope
 from .security.tools import build_security_tools
+from .skills import SkillStore, build_skill_tools
 from .tools import ToolContext, builtin_tools
 from .ui import make_ui
 from .usage import UsageTracker
@@ -48,6 +50,9 @@ class App:
         self.memory = Memory.load()
         self.tools = builtin_tools()
         self.mcp = None
+        self.jobs = JobManager()
+        self.discord = None
+        self._assume_yes = assume_yes
 
         self.approval = ApprovalPolicy(
             mode=config.mode,
@@ -77,6 +82,32 @@ class App:
             else:
                 ui.info(f"security mode on · {len(self.scope.in_scope)} authorised target(s)")
 
+        # Skills (progressive disclosure).
+        self.skills = SkillStore(config.workspace_path())
+        for tool in build_skill_tools(self.skills):
+            self.tools.register(tool)
+        skills_extra = ""
+        catalog = self.skills.render_catalog()
+        if catalog:
+            skills_extra = "\n\n" + catalog
+
+        # Web tools (search / fetch / headless browse).
+        if config.web_enabled:
+            from .webtools import build_web_tools
+            from .browser import build_browser_tools
+            for tool in build_web_tools(allow_local=config.web_allow_local):
+                self.tools.register(tool)
+            for tool in build_browser_tools(allow_local=config.web_allow_local):
+                self.tools.register(tool)
+
+        # Media tools (draw / generate / speak / video).
+        if config.media_enabled:
+            from .media import build_media_tools
+            for tool in build_media_tools(config):
+                self.tools.register(tool)
+
+        self._extra_prompt = self.memory.render() + security_extra + skills_extra
+        self._start_discord()
         self._start_mcp()
 
         try:
@@ -94,7 +125,7 @@ class App:
             ui=ui,
             ctx=self.ctx,
             usage=self.usage,
-            system_extra=self.memory.render() + security_extra,
+            system_extra=self._extra_prompt,
         )
         self.store = SessionStore(config.workspace_path())
         self.session = Session(
@@ -114,6 +145,38 @@ class App:
         extra = self.mcp.start_all(self.config.mcp_servers, ui=self.ui)
         for tool in extra:
             self.tools.register(tool)
+
+    # -- Discord Rich Presence --------------------------------------------
+    def _start_discord(self) -> None:
+        if not self.config.discord_client_id:
+            return
+        try:
+            from .discord_rpc import DiscordRPC
+            rpc = DiscordRPC(self.config.discord_client_id)
+            if rpc.connect():
+                rpc.set_activity(details="Using Onyx", state="created by NeoZ")
+                self.discord = rpc
+                self.ui.info("Discord Rich Presence connected")
+        except Exception:  # pragma: no cover - optional
+            self.discord = None
+
+    # -- background jobs ---------------------------------------------------
+    def _make_background_agent(self) -> Agent:
+        """A fresh, silent agent sharing config/tools for a background job."""
+        from .ui import BaseUI
+        try:
+            provider = build_provider(self.config)
+        except ProviderError:
+            from .providers import OfflineProvider
+            provider = OfflineProvider(model=self.config.model)
+        return Agent(
+            provider=provider, tools=self.tools, config=self.config,
+            ui=BaseUI(), ctx=self.ctx, usage=self.usage,
+            system_extra=self._extra_prompt,
+        )
+
+    def start_job(self, task: str):
+        return self.jobs.start(self._make_background_agent, task)
 
     # -- provider / session management ------------------------------------
     def rebuild_provider(self) -> tuple[bool, str]:
@@ -196,6 +259,8 @@ class App:
     def shutdown(self) -> None:
         if self.mcp:
             self.mcp.stop_all()
+        if self.discord:
+            self.discord.close()
         if self.usage.requests:
             self.ui.info(self.usage.summary())
 
@@ -208,11 +273,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("prompt", nargs="*", help="a task to run, then exit (same as -p)")
     p.add_argument("-p", "--print", dest="print_prompt", metavar="TASK",
                    help="run one task non-interactively and print the result")
-    p.add_argument("--provider", help="provider to use (anthropic, openai, compat, local, offline)")
+    p.add_argument("--provider", help="provider to use (anthropic, openai, gemini, compat, local, offline)")
     p.add_argument("--model", help="model name")
     p.add_argument("--mode", choices=MODES, help="approval mode")
+    p.add_argument("--effort", choices=("low", "medium", "high", "max"), help="reasoning effort")
     p.add_argument("-w", "--workspace", help="project directory to work in (default: cwd)")
     p.add_argument("-c", "--config", help="path to an onyx.toml config file")
+    p.add_argument("--web", action="store_true", help="serve the local web UI instead of the terminal")
+    p.add_argument("--port", type=int, default=7878, help="port for the web UI (default 7878)")
+    p.add_argument("--host", default="127.0.0.1", help="host for the web UI (default 127.0.0.1)")
+    p.add_argument("--update", action="store_true", help="update Onyx (git pull or pip) and exit")
+    p.add_argument("--no-web-tools", action="store_true", help="disable web_search / fetch_url / browse")
+    p.add_argument("--no-media", action="store_true", help="disable media tools")
     p.add_argument("--security", action="store_true",
                    help="enable the ethical-security toolkit (sec_* tools)")
     p.add_argument("--scope", metavar="FILE",
@@ -229,6 +301,18 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
+    if args.update:
+        from .update import update
+        print(update())
+        return 0
+
+    # `onyx serve` is an alias for `onyx --web`.
+    positional = list(args.prompt)
+    web_mode = args.web
+    if positional and positional[0] == "serve":
+        web_mode = True
+        positional = positional[1:]
+
     overrides: dict = {}
     if args.provider:
         overrides["provider"] = args.provider
@@ -236,8 +320,14 @@ def main(argv: list[str] | None = None) -> int:
         overrides["model"] = args.model
     if args.mode:
         overrides["mode"] = args.mode
+    if args.effort:
+        overrides["effort"] = args.effort
     if args.workspace:
         overrides["workspace"] = args.workspace
+    if args.no_web_tools:
+        overrides["web_enabled"] = False
+    if args.no_media:
+        overrides["media_enabled"] = False
     if args.security:
         overrides["security_enabled"] = True
     if args.scope:
@@ -246,11 +336,16 @@ def main(argv: list[str] | None = None) -> int:
 
     config = Config.load(path=args.config, overrides=overrides)
 
-    oneshot_prompt = args.print_prompt or (" ".join(args.prompt) if args.prompt else "")
+    oneshot_prompt = args.print_prompt or (" ".join(positional) if positional else "")
     quiet = bool(args.print_prompt)  # -p is the quiet, scriptable form
-    ui = make_ui(plain=args.plain, quiet=quiet)
+    ui = make_ui(plain=args.plain, quiet=quiet and not web_mode)
 
-    app = App(config, ui, assume_yes=args.yes or quiet)
+    app = App(config, ui, assume_yes=args.yes or quiet or web_mode)
+
+    if web_mode:
+        from .webui import serve
+        serve(app, host=args.host, port=args.port)
+        return 0
 
     if args.resume:
         session = app.store.load(args.resume)

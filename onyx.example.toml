@@ -8,14 +8,17 @@
 # (ANTHROPIC_API_KEY, OPENAI_API_KEY) over putting keys in this file.
 
 # Which provider/model to use by default.
-provider = "offline"          # anthropic | openai | compat | local | offline
+provider = "offline"          # anthropic | openai | gemini | compat | local | offline
 model = "onyx-offline"
 mode = "ask"                  # readonly | ask | auto
+effort = "medium"             # low | medium | high | max  (reasoning effort)
 workspace = "."
 max_iterations = 50
 temperature = 0.0
 max_tokens = 4096
 stream = true
+auto_compact = true           # fold old turns into a summary past the budget
+context_budget = 24000        # approx tokens before compaction kicks in
 theme = "onyx"
 
 # ------------------------------------------------------------------
@@ -35,6 +38,12 @@ kind = "openai"
 base_url = "https://api.openai.com/v1"
 api_key_env = "OPENAI_API_KEY"
 # Then: provider = "openai", model = "gpt-4o".
+
+[providers.gemini]
+kind = "gemini"
+base_url = "https://generativelanguage.googleapis.com/v1beta"
+api_key_env = "GEMINI_API_KEY"
+# Then: provider = "gemini", model = "gemini-2.0-flash".
 
 # Any OpenAI-compatible endpoint: OpenRouter, Together, Groq, vLLM, LM Studio…
 [providers.compat]
@@ -63,6 +72,25 @@ api_key = "ollama"
 # [mcp_servers.filesystem]
 # command = "npx"
 # args = ["-y", "@modelcontextprotocol/server-filesystem", "."]
+
+# ------------------------------------------------------------------
+# Web tools (web_search / fetch_url / browse). On by default.
+# ------------------------------------------------------------------
+[web]
+enabled = true
+allow_local = false           # allow fetching localhost / private IPs (SSRF risk)
+
+# ------------------------------------------------------------------
+# Media tools (draw_image / generate_image / speak / video_info).
+# ------------------------------------------------------------------
+[media]
+enabled = true
+
+# ------------------------------------------------------------------
+# Discord Rich Presence (optional). Needs a Discord application id.
+# ------------------------------------------------------------------
+# [discord]
+# client_id = "000000000000000000"
 
 # ------------------------------------------------------------------
 # Security toolkit (ethical, authorised, scoped). Off by default.

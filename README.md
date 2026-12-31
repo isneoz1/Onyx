@@ -12,7 +12,7 @@ transcript, live tool cards and a running cost meter.
 
 ![python](https://img.shields.io/badge/python-3.11%2B-8b5cf6?style=flat-square&labelColor=0d0d12)
 ![deps](https://img.shields.io/badge/required_deps-0-8b5cf6?style=flat-square&labelColor=0d0d12)
-![tests](https://img.shields.io/badge/tests-90_passing-22c55e?style=flat-square&labelColor=0d0d12)
+![tests](https://img.shields.io/badge/tests-127_passing-22c55e?style=flat-square&labelColor=0d0d12)
 ![platform](https://img.shields.io/badge/platform-win%20%7C%20macos%20%7C%20linux-8b5cf6?style=flat-square&labelColor=0d0d12)
 ![license](https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square&labelColor=0d0d12)
 
@@ -43,7 +43,7 @@ promises:
   endpoint (OpenRouter, Together, Groq, vLLM…) or a fully local model (Ollama,
   LM Studio). Swap engines mid-session.
 - **It is honest and testable.** A deterministic offline provider drives a
-  90-test suite; the agent core never touches a network or a terminal directly.
+  127-test suite; the agent core never touches a network or a terminal directly.
 
 Onyx is for building software — and, when you turn the key, for **authorised,
 ethical security work**. See [Ethics & authorisation](#-ethics--authorisation).
@@ -97,6 +97,7 @@ or point Onyx at any of the built-ins:
 | ---------- | ------------------- | ----------------------------------------------------- |
 | `anthropic`| `anthropic`         | `export ANTHROPIC_API_KEY=…` · `--provider anthropic` |
 | `openai`   | `openai`            | `export OPENAI_API_KEY=…` · `--provider openai`       |
+| `gemini`   | `gemini`            | `export GEMINI_API_KEY=…` · `--provider gemini`       |
 | `compat`   | `openai-compatible` | set `base_url` + `ONYX_API_KEY` (OpenRouter, Groq, …) |
 | `local`    | `openai-compatible` | Ollama / LM Studio on `localhost` — no key            |
 | `offline`  | `offline`           | deterministic, no network — the default demo/testing  |
@@ -116,10 +117,19 @@ Switch at runtime with `/provider <name>` and `/model <name>`.
 | `glob` | Find files by glob pattern |
 | `grep` | Regex search across the tree |
 | `run_command` | Run a shell command *(approval-gated; dangerous ones always confirmed)* |
+| `web_search` | Search the web (DuckDuckGo, keyless) |
+| `fetch_url` | Fetch a page and return its readable text *(SSRF-guarded)* |
+| `browse` | Open a page in a headless browser; optional screenshot *(Playwright if installed)* |
+| `draw_image` | Write SVG/HTML and render a PNG *(if a renderer is present)* |
+| `generate_image` | Generate an image from a prompt *(OpenAI Images; needs key)* |
+| `speak` | Text-to-speech via the OS voice |
+| `video_info` | Media metadata via ffprobe |
+| `list_skills` / `use_skill` | Discover and load reusable skills |
 | `finish` | End the turn with a summary |
 
 Plus any tools exposed by connected **MCP** servers (as `<server>.<tool>`), and
-the **security** tools below when you enable them.
+the **security** tools below when you enable them. Web and media tools can be
+turned off with `--no-web-tools` / `--no-media`.
 
 ---
 
@@ -163,6 +173,67 @@ args = ["-y", "@modelcontextprotocol/server-filesystem", "."]
 ```
 
 `/mcp` shows what is connected.
+
+---
+
+## Web & browser
+
+- **`web_search`** — keyless search via DuckDuckGo. No API key required.
+- **`fetch_url`** — fetch a page and get clean, readable text (scripts/styles
+  stripped). Guarded against SSRF: non-HTTP(S) schemes and private/loopback
+  addresses are refused unless you opt in with `web.allow_local = true`.
+- **`browse`** — render a page in a headless browser (runs its JavaScript) and
+  optionally capture a full-page screenshot. Uses **Playwright** when installed
+  (`pip install playwright && playwright install chromium`); otherwise it
+  degrades to the text reader and says so.
+
+## Media
+
+- **`draw_image`** — the model writes **SVG or HTML**; Onyx saves it and renders
+  a PNG if a renderer is available (Playwright/Chromium, cairosvg, rsvg-convert
+  or ImageMagick). Images without an image model.
+- **`generate_image`** — text-to-image via the OpenAI Images API (needs a key).
+- **`speak`** — text-to-speech through the OS voice (Windows SAPI, macOS `say`,
+  Linux `espeak`/`spd-say`).
+- **`video_info`** — media metadata via `ffprobe` when FFmpeg is installed.
+
+## Skills
+
+Reusable instruction bundles under `.onyx/skills/*.md` (or `~/.onyx/skills/`),
+each with `name:` / `description:` frontmatter. Onyx lists their names up front
+and loads a skill's body only when it calls `use_skill` — *progressive
+disclosure* keeps context small. `/skills` lists them.
+
+## Reasoning effort & auto-compact
+
+- **`/effort low|medium|high|max`** (or `--effort`) maps to the right knob per
+  provider: Anthropic extended-thinking budget, OpenAI `reasoning_effort`, or a
+  `max_tokens` scale elsewhere.
+- **Auto-compact**: when a conversation exceeds the token budget, older turns
+  are folded into a short summary and recent turns kept verbatim — so long
+  sessions stay inside the context window. Force it with `/compact`.
+
+## Background jobs
+
+Run a long task off the main prompt: **`/bg <task>`** starts a fresh agent on
+its own thread, **`/jobs`** lists them, **`/job <id>`** shows the result.
+
+## Web UI
+
+A dependency-free local web UI that streams replies over Server-Sent Events:
+
+```bash
+onyx serve            # or: onyx --web --port 7878
+```
+
+It binds to `127.0.0.1` and drives the same agent as the terminal. Do not
+expose it to a network without putting your own authentication in front of it.
+
+## Updating
+
+```bash
+onyx --update         # git pull in a checkout, else pip upgrade
+```
 
 ---
 
@@ -214,9 +285,12 @@ outside it. `/scope` shows the current boundary.
 /model <name>      switch model             /sessions         list sessions
 /provider <name>   switch provider          /resume <id>      resume a session
 /mode <mode>       readonly|ask|auto        /clear            fresh conversation
-/tools             list tools               /config           show config
-/usage             tokens & estimated cost  /mcp              MCP servers
-/memory ...        operator memory          /scope            authorised scope
+/effort <level>    low|medium|high|max      /config           show config
+/tools             list tools               /mcp              MCP servers
+/skills            list reusable skills     /scope            authorised scope
+/usage             tokens & estimated cost  /compact          summarise context
+/memory ...        operator memory          /update           update Onyx
+/bg <task>         run task in background   /jobs /job <id>   background jobs
 /quit              exit
 ```
 
@@ -228,7 +302,7 @@ outside it. `/scope` shows the current boundary.
 onyx/
 ├── cli.py          entry point, the App wiring, the REPL
 ├── agent.py        the think → call tool → observe loop (provider-agnostic)
-├── providers.py    anthropic / openai / openai-compatible / offline (stdlib HTTP)
+├── providers.py    anthropic / openai / gemini / openai-compatible / offline
 ├── tools.py        tool registry + built-ins, workspace-confined
 ├── approval.py     the safety gate (modes, dangerous-command detection, audit)
 ├── messages.py     message & tool-call primitives (JSON-serialisable)
@@ -236,12 +310,22 @@ onyx/
 ├── session.py      save/resume conversations
 ├── memory.py       operator memory
 ├── usage.py        token & cost accounting
+├── effort.py       reasoning-effort → per-provider params
+├── compact.py      automatic context compaction
+├── skills.py       reusable skill bundles (progressive disclosure)
+├── jobs.py         background agent jobs (threads)
+├── webtools.py     web_search + fetch_url (stdlib, SSRF-guarded)
+├── browser.py      headless browse (Playwright, optional)
+├── media.py        draw / generate image, speak, video_info
+├── update.py       self-update (git / pip)
+├── discord_rpc.py  Discord Rich Presence (optional)
+├── webui.py        local web UI over SSE (stdlib)
 ├── commands.py     slash commands
 ├── mcp.py          minimal MCP stdio client
 ├── banner.py       ASCII banner
 ├── ui.py           rich UI with a plain-text fallback
 └── security/       scope · scan · recon · report · tools  (opt-in)
-tests/              90 tests, fully offline
+tests/              127 tests, fully offline
 ```
 
 Design notes:
@@ -257,7 +341,7 @@ Design notes:
 
 ```bash
 pip install pytest rich
-python -m pytest          # 90 tests, all offline, ~2s
+python -m pytest          # 127 tests, all offline, ~3s
 python -m onyx --help
 ```
 

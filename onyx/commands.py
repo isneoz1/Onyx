@@ -17,18 +17,25 @@ HELP = """\
 Onyx commands
   /help                 show this help
   /model <name>         switch the active model
-  /provider <name>      switch provider (anthropic, openai, compat, local, offline)
+  /provider <name>      switch provider (anthropic, openai, gemini, compat, local, offline)
   /mode <mode>          set approval mode: readonly | ask | auto
+  /effort [level]       reasoning effort: low | medium | high | max
   /tools                list available tools
+  /skills               list reusable skills
   /usage                show token usage and estimated cost
   /memory ...           show | name <n> | add <fact> | pref <k>=<v> | forget <s>
   /save [title]         save the current session
   /sessions             list saved sessions
   /resume <id>          resume a saved session
+  /bg <task>            run a task in the background
+  /jobs                 list background jobs
+  /job <id>             show a background job's result
+  /compact              fold earlier context into a summary now
   /clear                start a fresh conversation (keeps memory)
   /config               show the resolved configuration
   /mcp                  list connected MCP servers and their tools
   /scope                show the authorised security scope
+  /update               update Onyx (git pull or pip)
   /quit                 exit Onyx
 
 Anything that does not start with / is sent to the agent.
@@ -99,6 +106,32 @@ def dispatch(app: Any, line: str) -> str:
             ui.info("security mode is off (start with --security or --scope)")
         else:
             ui.print(scope.render())
+    elif cmd == "effort":
+        from .effort import LEVELS, normalise
+        if not arg:
+            ui.info(f"current effort: {app.config.effort}")
+        elif arg not in LEVELS:
+            ui.error(f"effort must be one of: {', '.join(LEVELS)}")
+        else:
+            app.config.effort = normalise(arg)
+            ui.info(f"reasoning effort is now '{app.config.effort}'")
+    elif cmd == "skills":
+        _skills(app)
+    elif cmd in ("bg", "background"):
+        if not arg:
+            ui.error("usage: /bg <task>")
+        else:
+            job = app.start_job(arg)
+            ui.info(f"started background job {job.id}: {arg[:60]}")
+    elif cmd == "jobs":
+        _jobs(app)
+    elif cmd == "job":
+        _job(app, arg)
+    elif cmd == "compact":
+        _compact(app)
+    elif cmd == "update":
+        from .update import update
+        ui.print(update())
     else:
         ui.error(f"unknown command '/{cmd}'. Type /help.")
     return "continue"
@@ -186,3 +219,51 @@ def _mcp(app: Any) -> None:
         app.ui.info(f"{name}: {len(server.tools)} tool(s)")
         for spec in server.tools:
             app.ui.info(f"  - {name}.{spec.get('name')}")
+
+
+def _skills(app: Any) -> None:
+    store = getattr(app, "skills", None)
+    skills = store.discover() if store else []
+    if not skills:
+        app.ui.info("no skills found (add .md files under .onyx/skills/ or ~/.onyx/skills/)")
+        return
+    for s in skills:
+        app.ui.info(f"{s.name} — {s.description}")
+
+
+def _jobs(app: Any) -> None:
+    jobs = app.jobs.list()
+    if not jobs:
+        app.ui.info("no background jobs")
+        return
+    for job in jobs[:25]:
+        app.ui.info(f"{job.id}  [{job.status}]  {job.duration:4.1f}s  {job.task[:60]}")
+
+
+def _job(app: Any, arg: str) -> None:
+    if not arg:
+        app.ui.error("usage: /job <id>")
+        return
+    job = app.jobs.get(arg)
+    if job is None:
+        app.ui.error(f"no job matching '{arg}'")
+        return
+    app.ui.info(f"job {job.id} [{job.status}] — {job.task}")
+    if job.status == "running":
+        app.ui.info("still running…")
+    elif job.error:
+        app.ui.error(job.error)
+    else:
+        app.ui.print(job.result or "(no output)")
+
+
+def _compact(app: Any) -> None:
+    from .compact import compact, estimate_tokens
+    before = estimate_tokens(app.agent.messages)
+    new_messages, did = compact(app.agent.messages, app.agent._summarize, budget=1, keep_recent=4)
+    if did:
+        app.agent.messages = new_messages
+        after = estimate_tokens(app.agent.messages)
+        app.ui.info(f"compacted context: ~{before} → ~{after} tokens")
+    else:
+        app.ui.info("nothing to compact yet")

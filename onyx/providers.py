@@ -69,7 +69,8 @@ class Provider:
     model: str = ""
 
     def stream(self, messages: list[dict], tools: list[dict] | None = None,
-               *, temperature: float = 0.0, max_tokens: int = 4096) -> Iterator[Event]:
+               *, temperature: float = 0.0, max_tokens: int = 4096,
+               extra_params: dict | None = None) -> Iterator[Event]:
         raise NotImplementedError
 
 
@@ -151,7 +152,7 @@ class OpenAIProvider(Provider):
                 out.append({"role": role, "content": m.get("content", "")})
         return out
 
-    def stream(self, messages, tools=None, *, temperature=0.0, max_tokens=4096):
+    def stream(self, messages, tools=None, *, temperature=0.0, max_tokens=4096, extra_params=None):
         payload: dict[str, Any] = {
             "model": self.model,
             "messages": self._to_openai_messages(messages),
@@ -160,6 +161,11 @@ class OpenAIProvider(Provider):
             "stream": True,
             "stream_options": {"include_usage": True},
         }
+        if extra_params:
+            payload.update(extra_params)
+            # reasoning models reject custom sampling params
+            if "reasoning_effort" in extra_params:
+                payload.pop("temperature", None)
         tp = self._tools_payload(tools)
         if tp:
             payload["tools"] = tp
@@ -254,7 +260,7 @@ class AnthropicProvider(Provider):
                 conv.append({"role": role, "content": m.get("content", "")})
         return "\n\n".join(p for p in system_parts if p), conv
 
-    def stream(self, messages, tools=None, *, temperature=0.0, max_tokens=4096):
+    def stream(self, messages, tools=None, *, temperature=0.0, max_tokens=4096, extra_params=None):
         system, conv = self._split(messages)
         payload: dict[str, Any] = {
             "model": self.model,
@@ -263,6 +269,13 @@ class AnthropicProvider(Provider):
             "temperature": temperature,
             "stream": True,
         }
+        if extra_params:
+            payload.update(extra_params)
+            # extended thinking requires temperature=1 and headroom over the budget
+            if "thinking" in extra_params:
+                payload["temperature"] = 1.0
+                budget = extra_params["thinking"].get("budget_tokens", 0)
+                payload["max_tokens"] = max(max_tokens, budget + 1024)
         if system:
             payload["system"] = system
         if tools:
@@ -311,6 +324,87 @@ class AnthropicProvider(Provider):
 
 
 # --------------------------------------------------------------------------
+# Google Gemini
+# --------------------------------------------------------------------------
+
+class GeminiProvider(Provider):
+    name = "gemini"
+
+    def __init__(self, model: str, base_url: str, api_key: str = "",
+                 extra_headers: dict[str, str] | None = None):
+        self.model = model
+        self.base_url = (base_url or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
+        self.api_key = api_key
+        self.extra_headers = extra_headers or {}
+
+    @staticmethod
+    def _translate(messages: list[dict]) -> tuple[str, list[dict]]:
+        system_parts: list[str] = []
+        contents: list[dict] = []
+        for m in messages:
+            role = m["role"]
+            if role == "system":
+                system_parts.append(m.get("content", ""))
+            elif role == "tool":
+                contents.append({"role": "user", "parts": [{
+                    "functionResponse": {
+                        "name": m.get("name", "tool"),
+                        "response": {"content": m.get("content", "")},
+                    }
+                }]})
+            elif role == "assistant" and m.get("tool_calls"):
+                parts: list[dict] = []
+                if m.get("content"):
+                    parts.append({"text": m["content"]})
+                for c in m["tool_calls"]:
+                    parts.append({"functionCall": {"name": c["name"], "args": c.get("arguments", {})}})
+                contents.append({"role": "model", "parts": parts})
+            else:
+                gem_role = "model" if role == "assistant" else "user"
+                contents.append({"role": gem_role, "parts": [{"text": m.get("content", "")}]})
+        return "\n\n".join(p for p in system_parts if p), contents
+
+    def stream(self, messages, tools=None, *, temperature=0.0, max_tokens=4096, extra_params=None):
+        system, contents = self._translate(messages)
+        payload: dict[str, Any] = {
+            "contents": contents,
+            "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
+        }
+        if system:
+            payload["systemInstruction"] = {"parts": [{"text": system}]}
+        if tools:
+            payload["tools"] = [{"functionDeclarations": [
+                {"name": t["name"], "description": t.get("description", ""),
+                 "parameters": t.get("parameters", {"type": "object", "properties": {}})}
+                for t in tools
+            ]}]
+        if extra_params:
+            payload["generationConfig"].update(extra_params)
+        url = f"{self.base_url}/models/{self.model}:streamGenerateContent?alt=sse&key={self.api_key}"
+        resp = _http_post(url, self.extra_headers, payload)
+
+        idx = 0
+        for data in _iter_sse(resp):
+            try:
+                chunk = json.loads(data)
+            except json.JSONDecodeError:
+                continue
+            for cand in chunk.get("candidates", []):
+                for part in cand.get("content", {}).get("parts", []):
+                    if "text" in part:
+                        yield TextDelta(part["text"])
+                    elif "functionCall" in part:
+                        fc = part["functionCall"]
+                        idx += 1
+                        yield ToolCallEvent(ToolCall.from_dict(
+                            {"id": f"call_{idx}", "name": fc.get("name", ""), "arguments": fc.get("args", {})}
+                        ))
+            usage = chunk.get("usageMetadata")
+            if usage:
+                yield UsageEvent(usage.get("promptTokenCount", 0), usage.get("candidatesTokenCount", 0))
+
+
+# --------------------------------------------------------------------------
 # Offline / scripted
 # --------------------------------------------------------------------------
 
@@ -331,7 +425,7 @@ class OfflineProvider(Provider):
     script: list[dict] = field(default_factory=list)
     _cursor: int = 0
 
-    def stream(self, messages, tools=None, *, temperature=0.0, max_tokens=4096):
+    def stream(self, messages, tools=None, *, temperature=0.0, max_tokens=4096, extra_params=None):
         if self.script:
             turn = self.script[min(self._cursor, len(self.script) - 1)]
             self._cursor += 1
@@ -379,6 +473,10 @@ def build_provider(config: Config) -> Provider:
                 "no Anthropic API key found. Set ANTHROPIC_API_KEY or add api_key to the provider config."
             )
         return AnthropicProvider(config.model, pc.base_url or "https://api.anthropic.com", key, pc.extra_headers)
+    if pc.kind == "gemini":
+        if not key:
+            raise ProviderError("no Gemini API key found. Set GEMINI_API_KEY or add api_key to the provider config.")
+        return GeminiProvider(config.model, pc.base_url or "https://generativelanguage.googleapis.com/v1beta", key, pc.extra_headers)
     if pc.kind in ("openai", "openai-compatible"):
         if not pc.base_url:
             raise ProviderError(f"provider '{config.provider}' has no base_url configured.")

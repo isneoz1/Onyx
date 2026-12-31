@@ -4,6 +4,32 @@ All notable changes to Onyx are documented here. Created by NeoZ.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.1.0] — 2026-12-31
+
+A big capability release. Everything new degrades cleanly when an optional
+backend is missing, and the core still needs no third-party packages.
+
+### Added
+
+- **Web**: `web_search` (keyless, DuckDuckGo), `fetch_url` (readable text,
+  SSRF-guarded), and `browse` (headless rendering + screenshots via Playwright
+  when installed, else a text fallback).
+- **Media**: `draw_image` (SVG/HTML → PNG when a renderer is available),
+  `generate_image` (OpenAI Images), `speak` (OS text-to-speech), `video_info`
+  (ffprobe).
+- **Skills**: reusable `.md` instruction bundles with progressive disclosure
+  (`list_skills` / `use_skill`, `/skills`).
+- **Reasoning effort**: `/effort` and `--effort` mapped to per-provider params
+  (Anthropic thinking budget, OpenAI reasoning_effort, token scaling).
+- **Auto-compact**: long conversations are summarised to stay within the token
+  budget; `/compact` to force it.
+- **Background jobs**: `/bg`, `/jobs`, `/job` run tasks on their own threads.
+- **Google Gemini** provider (native Messages translation + SSE streaming).
+- **Web UI**: `onyx serve` / `--web`, a dependency-free local SSE chat.
+- **Self-update**: `onyx --update` / `/update` (git pull or pip).
+- **Discord Rich Presence** (optional).
+- 37 new tests (127 total).
+
 ## [1.0.0] — 2026-12-31
 
 The first release. A from-scratch terminal coding agent.
