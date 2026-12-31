@@ -30,8 +30,8 @@ transcript, live tool cards and a running cost meter.
 
 ## Why Onyx
 
-Onyx is a clean, modern re-imagining of the terminal coding-agent idea. It is
-built around four promises:
+Onyx is a clean, modern terminal coding agent, built from scratch around four
+promises:
 
 - **It just runs.** Zero required third-party packages — only the Python
   standard library. `rich` is optional eye-candy; without it Onyx degrades to
@@ -283,11 +283,11 @@ responsibility:
 
 ## Credits
 
-**Onyx is created by NeoZ** and lives at
-[`github.com/isneoz1/Onyx`](https://github.com/isneoz1/Onyx).
+**Onyx is designed and created by NeoZ** ([`@isneoz1`](https://github.com/isneoz1)),
+and lives at [`github.com/isneoz1/Onyx`](https://github.com/isneoz1/Onyx).
 
-Conceived as a from-scratch, safety-first re-imagining of the terminal
-coding-agent idea popularised by projects like ZimZilla — rebuilt clean, with a
-real approval model and an ethics-first security posture.
+It is an original, from-scratch project: a terminal coding agent built around a
+real approval model, a provider-agnostic core and an ethics-first, opt-in
+security toolkit — written in Python with no required third-party dependencies.
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the [MIT License](LICENSE) · © 2026 NeoZ.
